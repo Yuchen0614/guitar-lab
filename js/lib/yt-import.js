@@ -85,12 +85,17 @@
     function fail(kind, title, msg) {
       return { ok: false, code: kind, classified: { kind: kind, title: title, msg: msg } };
     }
-    /* Chrome 142+ 的 Local Network Access：連本機實例需要使用者授權。
-       targetAddressSpace:'local' 讓 Chrome 走「本機請求」路徑（觸發權限提示），
-       其他瀏覽器會忽略此選項，行為不變。 */
+    /* Chrome 142+ / Edge 143+ 的 Local Network Access：public 頁面連本機需要授權。
+       targetAddressSpace 必須與實際位址空間一致，否則瀏覽器立即 abort：
+       - localhost/127.0.0.1/::1 → 'loopback'
+       - 192.168.x 等私有位址 → 'local'
+       其他瀏覽器忽略此選項，行為不變。 */
     var opts = { method: 'POST', headers: headers, body: body, signal: AbortSignal.timeout(timeoutMs || 20000) };
-    var isLocal = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(endpoint);
-    if (isLocal) opts.targetAddressSpace = 'local';
+    if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(endpoint)) {
+      opts.targetAddressSpace = 'loopback';
+    } else if (/^https?:\/\/(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|\[fc|\[fd)/.test(endpoint)) {
+      opts.targetAddressSpace = 'local';
+    }
     return fetch(endpoint + '/', opts).then(handle).catch(function (e) {
       if (e && e.name === 'TimeoutError') {
         return fail('timeout', '實例逾時', endpoint + ' 在 20 秒內沒有回應');
@@ -150,7 +155,8 @@
   YT.downloadAudio = function (tunnelUrl, onStatus) {
     onStatus = onStatus || function () {};
     onStatus('下載音訊中…');
-    return fetch(tunnelUrl, { targetAddressSpace: 'local' }).then(function (resp) {
+    var tas = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(tunnelUrl) ? 'loopback' : 'local';
+    return fetch(tunnelUrl, { targetAddressSpace: tas }).then(function (resp) {
       if (!resp.ok) throw new Error('下載失敗（HTTP ' + resp.status + '）');
       // 讀取 content-length 顯示進度（若有）
       var total = +(resp.headers.get('content-length') || 0);
